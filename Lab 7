@@ -1,0 +1,118 @@
+reset: 
+	jmp start
+
+.org PORTE_PORT_vect
+	jmp isr
+start:
+	cbi VPORTE_DIR, 3				//Set PE3 input 
+	ldi r16, 0x00					//Set PortC pins input
+	out VPORTC_DIR, r16
+	ldi r16, 0xff					//Set PortD pins output
+	out VPORTD_DIR, r16				
+	out VPORTD_OUT, r16				//Close the bargraph LED at the beginning
+
+	ldi r16, 0x02					//Enable interrupt with sense on rising edge of PE3
+	sts PORTE_PIN3CTRL, r16			
+	
+	ldi r16, high(RAMEND)			//initiate the stack to 7FFF of SRAM
+	out CPU_SPH, r16
+	ldi r16, low(RAMEND)
+	out CPU_SPL, r16
+
+	sei								//set the global interrupt flag
+loop:
+	nop								//nop main loop
+	rjmp loop
+isr: 
+	cli								//clear global interrupt
+	push r16						//save original data of r16
+	in r16, CPU_SREG				//save original data of SREG
+	push r16 
+	push r17						//save original data of r17
+	push r18						//save original data of r18
+	in r17, VPORTC_IN				//read PC7-PC4 (D to A outputs)
+	lsr r17							//right justified 
+	lsr r17
+	lsr r17
+	lsr r17
+	rcall scan_to_value				//convert the key scan code into desired key value code
+	com r17
+	out VPORTD_OUT, r17				//output the result in bargraph LED
+	ldi r17, 0x08					//clear the INTFLAG of PE3 to clear the interrupt request
+	sts PORTE_INTFLAGS, r17
+	pop r18							//restore original content of r18
+	pop r17							//restore original content of r17
+	pop r16							//restore original content of SREG
+	out CPU_SREG, r16 
+	pop r16							//restore original content of r16
+	sei								//set the global interrupt again
+	reti
+scan_to_value:
+	cpi r17, $10					//check if the key scan code is from $00 to $0F
+	brlo check						//if yes, convert it to the key value code
+	clc								//clear carry to indicate no result
+	ldi r17, 0x00
+	ret
+	check:					
+		ldi ZH, high(segtable*2)	//initialize Z to point to the start of look up take
+		ldi ZL, low(segtable*2)
+		ldi r18, 0x00				//add offset to Z pointer
+		add ZL, r17					//add r17 to Z pointer as an index
+		adc ZH, r18
+		lpm r17, Z					//load the key value code into r17 
+		sec							//set carry bit to indicate valid result
+		ret
+segtable:							//look up table
+	.db $01, $02, $03, $0F			//Y1
+	.db	$04, $05, $06, $0E			//Y2
+	.db	$07, $08, $09, $0D			//Y3
+	.db	$0A, $00, $0B, $0C			//Y4
+----------------------------------------------------------------------------------------------------
+reset: 
+	jmp start
+
+.org PORTE_PORT_vect
+	jmp isr
+
+start:
+	cbi VPORTE_DIR, 3				//Set PE3 input 
+	ldi r16, 0x00					//Set PortC pins input
+	out VPORTC_DIR, r16
+	ldi r16, 0xff					//Set PortD pins output
+	out VPORTD_DIR, r16				
+	out VPORTD_OUT, r16				//Close the bargraph LED at the beginning
+
+	lds r16, PORTE_PIN3CTRL 
+	ori r16, 0x02					//Enable the interrupt enabled with sense on rising edge of PE3
+	sts PORTE_PIN3CTRL, r16			
+	
+	ldi r16, high(RAMEND)			//initiate the stack to 7FFF of SRAM
+	out CPU_SPH, r16
+	ldi r16, low(RAMEND)
+	out CPU_SPL, r16
+
+	sei								//set the global interrupt flag
+loop:
+	nop								//nop main loop
+	rjmp loop
+isr: 
+	cli								//clear global interrupt
+	push r16						//save original data of r16
+	in r16, CPU_SREG				//save original data of SREG
+	push r16 
+	push r17						//save original data of r17
+	in r17, VPORTC_IN				//read PC7-PC4 (D to A outputs)
+	lsr r17							//right justified 
+	lsr r17
+	lsr r17
+	lsr r17
+	com r17
+	out VPORTD_OUT, r17				//output the result in bargraph LED
+	ldi r17, 0x08					//clear the INTFLAG of PE3 to clear the interrupt request
+	sts PORTE_INTFLAGS, r17
+	pop r17							//restore original content of r17
+	pop r16							//restore original content of SREG
+	out CPU_SREG, r16 
+	pop r16							//restore original content of r16
+	sei								//set the global interrupt again
+	reti
