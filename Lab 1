@@ -1,0 +1,109 @@
+start:
+    ldi r16, 0xFF		   ; load r16 with all 1s
+    out VPORTD_DIR, r16    ; PORTD - all pins configured as outputs
+    ldi r16, 0x00		   ; load r16 with all 0s 
+    out VPORTC_DIR, r16    ; PORTC - all pins configured as inputs
+
+main_loop:
+    in r16, VPORTC_IN      ; read switch values
+    mov r17, r16           ; image for A
+    mov r18, r16           ; image for B
+    andi r17, 0xE0         ; mask for A
+    andi r18, 0x1C         ; mask for B
+    lsl r18                ; Left justify B
+    lsl r18
+    lsl r18
+    andi r16, 0x03         ; mask for F
+    cpi r16, 0x00		   ; is it an AND function
+    breq and_fcn           
+    cpi r16, 0x01		   ; is it an OR function 
+    breq or_fcn                       
+	cpi r16, 0x02		   ; is it an XOR
+	breq xor_fcn
+not_fcn:				   ; compute NOT, default	
+    com r17                
+    mov r18, r17
+    rjmp output
+and_fcn:				   ; compute AND
+    and r18, r17           
+    rjmp output
+or_fcn:					   ; compute OR
+    or r18, r17            
+    rjmp output
+xor_fcn:				   ; compute XOR	
+	eor r18, r17      
+output:
+    andi r18, 0xE0		   ; output result         
+    com r18				   
+    out VPORTD_OUT, r18   
+    rjmp main_loop
+--------------------------------------------------------------------------------------------
+start:
+    ; Configure I/O ports
+    ldi r16, 0xFF		   ; load r16 with all 1s
+    out VPORTD_DIR, r16    ; PORTD - all pins configured as outputs
+    ldi r16, 0x00		   ; load r16 with all 0s 
+    out VPORTC_DIR, r16    ; PORTC - all pins configured as inputs
+
+main_loop:
+    in r16, VPORTC_IN      ; read switch values
+    mov r17, r16           ; image for A
+    mov r18, r16           ; image for B
+    andi r17, 0xE0         ; mask for A
+    andi r18, 0x1C         ; mask for B
+    lsl r18                ; Left justify B
+    lsl r18
+    lsl r18
+    andi r16, 0x03         ; mask for F
+    cpi r16, 0x00		   ; is it an AND function
+    breq and_fcn           
+    cpi r16, 0x01		   ; is it an OR function 
+    breq or_fcn                       
+	cpi r16, 0x03		   ; is it Not B
+	breq notB_fcn
+notA_fcn:				   ; compute NOT A		
+    com r17                
+    mov r18, r17
+    rjmp output
+and_fcn:				   ; compute AND
+    and r18, r17           
+    rjmp output
+or_fcn:					   ; compute OR
+    or r18, r17            
+    rjmp output
+notB_fcn:				   ; compute NOT B		
+    com r18
+	rjmp output          
+output:
+    andi r18, 0xE0		   ; output result         
+    com r18				   
+    out VPORTD_OUT, r18   
+    rjmp main_loop
+--------------------------------------------------------------------------------------------
+
+start:
+    ;configure I/O ports
+	ldi r16, 0xFF			;load r16 with all 1s
+	out VPORTD_DIR, r16		;PORTD - all pins configured as outputs
+	ldi r16, 0x00			;load r16 with all 0s
+	out VPORTC_DIR, r16		;PORTC - all pins configured as inputs
+
+main_loop:	;main_loop takes 54 clocks
+	in r16, VPORTC_IN		;read switch values
+
+	;Code to count switches in '1's position and output to bargraph
+	ldi r17, 8				;loop parameter for inner loop
+	ldi	r18, $00			;initial value of image to be output to bargraph LEDs
+
+next_bit:
+	lsl r16					;shift msb of r16 into carry
+	brcc dec_bitcounter		;branch if carry clear
+	rol r18					;rotate 1 from carry int bar
+
+dec_bitcounter:
+	dec r17
+	brne next_bit			;branch if result after dec is not zero
+	com r18					;complement bargraph image
+	out VPORTD_OUT, r18		;output image to bargraph
+	rjmp main_loop
+
