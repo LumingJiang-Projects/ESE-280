@@ -1,0 +1,189 @@
+start:
+	nop
+    rcall half_bit_time_52us		// 2 clocks
+	nop
+	rjmp start
+
+half_bit_time_52us:
+	ldi r16, 67			// 1 clock, 1 word
+bt_loop:
+	dec r16					// 1 clock, 1 word
+	brne bt_loop			// 2/1 clocks, 1 word
+	nop						// 1 clock padding, 1 word
+	ret						// 4 clock, 1 word 
+
+----------------------------------------------------------------------------------------------
+start:
+	ldi r21, LOW(1667)				//set 9600 baud rate 
+	sts USART3_BAUDL, r21
+	ldi r21, HIGH(1667)
+	sts USART3_BAUDH, r21
+
+	ldi r21, 0x03					//frame 8N1
+	sts USART3_CTRLC, r21
+
+	sbi VPORTB_DIR, 0				//set PB0 output as TX pin
+
+	ldi r21, 0xC0					//enable both transmitter and receiver
+	sts USART3_CTRLB, r21
+
+	ldi r21, 0xFF					//set the direction of PortD as output
+	out VPORTD_DIR, r21
+	out VPORTD_OUT, r21				//turn off all LED connected to PortD
+
+	ldi r21, 0x08					//set LBME bit of USART3_CTRLA
+	sts USART3_CTRLA, r21
+
+loop:
+	ldi r16, 0x41					//load the character A into transmitter 
+	rcall TX_send					//send A to TXDATA register
+	rcall RX_receive				//receive A in RXDATA register
+	rcall compare					//check if RXDATAL receives A or not
+	rjmp loop
+
+TX_send:							
+	wait_transmit:						//only send the character afer the previous character is processed
+		lds r17, USART3_STATUS
+		sbrs r17, 5						//check if DREIF is set
+		rjmp wait_transmit
+		sts USART3_TXDATAL, r16
+		ret
+
+RX_receive:
+	wait_receive:						//wait for RXCIF to be 1 so A is fully received in receiver buffer
+		lds r22, USART3_STATUS 
+		sbrs r22, 7
+		rjmp wait_receive
+		lds r21, USART3_RXDATAL				//load the character in USART3_RXDATAL into r21
+		ret
+
+compare:
+	cpi r21, 0x41						//check if the character is A
+	breq LED_A							
+	LED_on:								//if not equal, all LED turn on
+		ldi r19, 0x00
+		out VPORTD_OUT, r19
+		rjmp finish
+	LED_A:								//if equal, LED turn on and shows bit value of A
+		ldi r19, 0x41
+		com r19
+		out VPORTD_OUT, r19
+	finish:
+		ret
+
+----------------------------------------------------------------------------------------------
+start:
+	ldi r21, LOW(1667)				//set 9600 baud rate 
+	sts USART3_BAUDL, r21
+	ldi r21, HIGH(1667)
+	sts USART3_BAUDH, r21
+
+	ldi r21, 0x03					//frame 8N1
+	sts USART3_CTRLC, r21
+
+	cbi VPORTB_DIR, 1				//set PB1 input
+
+	ldi r21, 0x80					//enable receiver
+	sts USART3_CTRLB, r21
+
+	ldi r21, 0xFF					//set the direction of PortD as output
+	out VPORTD_DIR, r21
+	out VPORTD_OUT, r21				//turn off all LED connected to PortD
+
+loop:
+	ldi r16, 0x00					//clear r16
+	rcall serial_receive_hdwe		//return the received character
+	com r16
+	out VPORTD_OUT, r16				//output to bargraph
+	rjmp loop 
+	
+serial_receive_hdwe:
+	wait_RXCIF:						//wait for RXCIF to be 1 so contents of Receive shift register are all loaded into receive buffer  
+		lds r18, USART3_STATUS 
+		sbrs r18, 7
+		rjmp wait_RXCIF
+	check_FE:						//check if FE = 1 or 0
+		lds r18, USART3_RXDATAH
+		sbrs r18, 2
+		rjmp FE_0
+	FE_1:							//Framing Error
+		sec							//set carry bit
+		lds r16, USART3_RXDATAL		//load receive data into r20
+		ori r16, 0x80				//set MSB 
+		rjmp finish
+	FE_0:							//no Framing Error
+		clc							//clear carry bit	
+		lds r16, USART3_RXDATAL		//load receive data into r20
+		andi r16, 0x7F				//clear MSB
+	finish:
+		ret 
+
+----------------------------------------------------------------------------------------------
+start:
+	cbi VPORTB_DIR, 1		;set PB1 as RX pin
+	sbi VPORTB_IN, 1		;set idle state at PB1
+
+	ldi r19, 0xFF			;set the direction of PortD as output
+	out VPORTD_DIR, r19
+	out VPORTD_OUT, r19		;turn off all LED connected to PortD
+
+loop:
+	ldi r16, 0x00			;clear r20
+	rcall serial_receive	;read ASCII character 
+	com r16
+	out VPORTD_OUT, r16		;show the ASCII character in LED with C flag value
+	rjmp loop
+
+serial_receive:
+	ldi r17, 8						;set r17 as a counter of 8 to read 8 data bits
+	wait_for_0:					
+		sbic VPORTB_IN, 1			;wait until a falling edge at PB1
+		rjmp wait_for_0
+		rcall half_bit_time_52us	;if PB1 = 0, wait for half bit time
+		sbic VPORTB_IN, 1			;wait until PB1 is still 0
+		rjmp wait_for_0
+	start_data_bit:
+		rcall bit_time_104us		;wait for one bit time (start bit and 8 data bits)
+	data_bit:
+		sbis VPORTB_IN, 1			;check if PB1 = 1
+		clc							;clear carry bit
+		sbic VPORTB_IN, 1			;check if PB1 = 0
+		sec							;set carry bit 
+		ror r16						;roll right 1 bit
+		dec r17						;check if counter is 0
+		brne start_data_bit
+	stop_bit: 
+		rcall bit_time_104us
+		sbis VPORTB_IN, 1			;check if PB1 = 1 for stop bit
+		rjmp FE_1
+	FE_0:							;No Framing error 
+		clc							;Carry flag = 0
+		andi r16, 0x7F				;MSB of r16 = 0
+		rjmp finish
+	FE_1:							;Framing error 
+		sec							;Carry flag = 1
+		ori r16, 0x80				;MSB of r16 = 1
+	finish:
+		ret
+
+half_bit_time_52us:
+	ldi r20, 67			// 1 clock, 1 word
+bt1_loop:
+	dec r20				// 1 clock, 1 word
+	brne bt1_loop			// 2/1 clocks, 1 word
+	nop						// 1 clock padding, 1 word
+	ret						// 4 clock, 1 word 
+
+bit_time_104us:
+	ldi r20, 136			// 1 clock
+bt2_loop:
+	dec r20					// 1 clock
+	brne bt2_loop			// 2/1 clocks
+	nop						// 2 clocks padding
+	nop
+	ret						// 4
+
+----------------------------------------------------------------------------------------------
+
+
+----------------------------------------------------------------------------------------------
