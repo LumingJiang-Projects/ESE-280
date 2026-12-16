@@ -1,0 +1,298 @@
+.nolist
+.include "m4809def.inc"
+.list 
+
+start:
+	sbi VPORTB_DIR, 0				
+	sbi VPORTB_OUT, 0				//idle state
+
+clear_display: 
+	ldi r16, 0x7c					//go to setting
+	rcall serial_send
+	ldi r16, 0x2D					//clear screen and move to home position
+	rcall serial_send		
+
+first_row:
+	ldi r16, 0x48					//H
+	rcall serial_send
+
+	ldi r16, 0x65					//e
+	rcall serial_send
+
+	ldi r16, 0x6c					//l
+	rcall serial_send
+
+	ldi r16, 0x6c					//l
+	rcall serial_send
+
+	ldi r16, 0x6f					//o
+	rcall serial_send
+
+	ldi r16, 0x20					//space
+	rcall serial_send
+
+	ldi r16, 0x57					//W
+	rcall serial_send
+
+	ldi r16, 0x6f					//o
+	rcall serial_send
+
+	ldi r16, 0x72					//r
+	rcall serial_send
+
+	ldi r16, 0x6c					//l
+	rcall serial_send
+
+	ldi r16, 0x64					//d
+	rcall serial_send
+
+next: 
+	ldi r16, 0x0D					//move cursor to home postion
+	rcall serial_send
+	ldi r16, 0x0A					//move to next line from current position
+	rcall serial_send
+
+second_row:
+	ldi r16, 0x57					//W
+	rcall serial_send
+
+	ldi r16, 0x68					//h
+	rcall serial_send
+
+	ldi r16, 0x61					//a
+	rcall serial_send
+
+	ldi r16, 0x74					//t
+	rcall serial_send
+
+	ldi r16, 0x20					//space
+	rcall serial_send
+
+	ldi r16, 0x68					//h
+	rcall serial_send
+
+	ldi r16, 0x61					//a
+	rcall serial_send
+
+	ldi r16, 0x70					//p
+	rcall serial_send
+
+	ldi r16, 0x70					//p
+	rcall serial_send
+
+	ldi r16, 0x65					//e
+	rcall serial_send
+
+	ldi r16, 0x6e					//n
+	rcall serial_send
+
+	ldi r16, 0x73					//s
+	rcall serial_send
+
+	ldi r16, 0x20					//space
+	rcall serial_send
+
+	ldi r16, 0x6e					//n
+	rcall serial_send
+
+	ldi r16, 0x6f					//o
+	rcall serial_send
+
+	ldi r16, 0x77					//w
+	rcall serial_send
+
+loop:
+	nop
+	rjmp loop 
+
+serial_send: 
+	ldi r17, 8
+	cbi VPORTB_OUT, 0				//start bit
+	rcall bit_time_104us			//1 bit time
+	next_bit:						//data bit 
+		lsr r16
+	set_bit:
+		brcc clr_bit
+		sbi VPORTB_OUT, 0
+	clr_bit:
+		brcs bit_delay
+		cbi VPORTB_OUT, 0
+	bit_delay: 
+		rcall bit_time_104us
+		dec r17
+		brne next_bit
+	stop_bit:
+		sbi VPORTB_OUT, 0
+		rcall bit_time_104us
+		ret
+
+bit_time_104us:
+	ldi r18, 136			// 1 clock
+	bt_loop:
+		dec r18				// 1 clock
+		brne bt_loop			// 2/1 clocks
+		nop						// 2 clocks padding
+		nop
+		ret						// 4
+
+---------------------------------------------------------------------------------------------
+.nolist
+.include "m4809def.inc"
+.list 
+
+start:
+	ldi r16, LOW(1667)				//set 9600 baud rate 
+	sts USART3_BAUDL, r16
+	ldi r16, HIGH(1667)
+	sts USART3_BAUDH, r16 
+
+	ldi r16, 0x03					//frame 8N1
+	sts USART3_CTRLC, r16
+
+	sbi VPORTB_DIR, 0				//set TXD pin as output
+
+	ldi r16, 0x40					//enable transmitter 
+	sts USART3_CTRLB, r16 
+
+clear_display: 
+	ldi r16, 0x7c					//go to setting
+	rcall wait_empty
+
+	ldi r16, 0x2D					//clear screen and move to home position
+	rcall wait_empty 
+	
+first_row: 
+	ldi r16, 0x48					//H
+	rcall wait_empty
+	ldi r16, 0x65					//e
+	rcall wait_empty
+	ldi r16, 0x6c					//l
+	rcall wait_empty
+	ldi r16, 0x6c					//l
+	rcall wait_empty
+	ldi r16, 0x6f					//o
+	rcall wait_empty
+	ldi r16, 0x20					//space
+	rcall wait_empty
+	ldi r16, 0x57					//W
+	rcall wait_empty
+	ldi r16, 0x6f					//o
+	rcall wait_empty
+	ldi r16, 0x72					//r
+	rcall wait_empty
+	ldi r16, 0x6c					//l
+	rcall wait_empty
+	ldi r16, 0x64					//d
+	rcall wait_empty
+
+next: 
+	ldi r16, 0x0D					//move cursor to home postion
+	rcall wait_empty
+	ldi r16, 0x0A					//move to next line from current position
+	rcall wait_empty
+
+second_row:
+	ldi r16, 0x57					//W
+	rcall wait_empty
+	ldi r16, 0x68					//h
+	rcall wait_empty
+	ldi r16, 0x61					//a
+	rcall wait_empty
+	ldi r16, 0x74					//t
+	rcall wait_empty
+	ldi r16, 0x20					//space
+	rcall wait_empty
+	ldi r16, 0x68					//h
+	rcall wait_empty
+	ldi r16, 0x61					//a
+	rcall wait_empty
+	ldi r16, 0x70					//p
+	rcall wait_empty
+	ldi r16, 0x70					//p
+	rcall wait_empty
+	ldi r16, 0x65					//e
+	rcall wait_empty
+	ldi r16, 0x6e					//n
+	rcall wait_empty
+	ldi r16, 0x73					//s
+	rcall wait_empty
+	ldi r16, 0x20					//space
+	rcall wait_empty
+	ldi r16, 0x6e					//n
+	rcall wait_empty
+	ldi r16, 0x6f					//o
+	rcall wait_empty
+	ldi r16, 0x77					//w
+	rcall wait_empty
+
+loop:
+	nop
+	rjmp loop
+
+wait_empty:							//check if DREIF is 1 
+	lds r17, USART3_STATUS
+	sbrs r17, 5
+	rjmp wait_empty 
+	sts USART3_TXDATAL, r16
+	ret
+
+---------------------------------------------------------------------------------------------
+
+.nolist
+.include "m4809def.inc"
+.list 
+
+start:
+	ldi r16, LOW(1667)				//set 9600 baud rate 
+	sts USART3_BAUDL, r16
+	ldi r16, HIGH(1667)
+	sts USART3_BAUDH, r16 
+
+	ldi r16, 0x03					//frame 8N1
+	sts USART3_CTRLC, r16
+
+	sbi VPORTB_DIR, 0				//set TXD pin as output
+
+	ldi r16, 0x40					//enable transmitter 
+	sts USART3_CTRLB, r16 
+
+clear_display: 
+	ldi r16, 0x7c					//go to setting
+	rcall wait_empty
+
+	ldi r16, 0x2D					//clear screen and move to home position
+	rcall wait_empty 
+
+	ldi r16, 0x41
+
+loop:
+	rcall wait_empty
+	cpi r16, 0x5A
+	breq reset
+	inc r16
+	rjmp loop
+
+reset:
+	ldi r16, 0x41
+	rjmp loop
+
+wait_empty:							//check if DREIF is 1 
+	lds r17, USART3_STATUS
+	sbrs r17, 5
+	rjmp wait_empty 
+	sts USART3_TXDATAL, r16
+	rcall delay_500ms
+	ret
+
+delay_500ms:
+ 	ldi r30, LOW(2600)	;values det. exper. using scope 
+	ldi r31, HIGH(2600)
+outer_loop:
+	ldi r20, $FF
+inner_loop:
+	dec r20
+brne inner_loop
+	sbiw r31:r30, 1
+brne outer_loop
+	ret					; return to caller 
+---------------------------------------------------------------------------------------------
