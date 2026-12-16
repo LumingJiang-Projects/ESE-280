@@ -1,0 +1,562 @@
+.dseg
+page_1_buff: .byte 80
+page_2_buff: .byte 82
+empty_buff: .byte 80
+count: .byte 1
+count_string: .byte 3
+count_unsigned_bin: .byte 2
+barcode: .byte 20
+enterkey: .byte 1
+counter: .byte 1
+counter2: .byte 1
+skip: .byte 1
+pointer: .byte 1
+pointer2: .byte 1
+digitcount: .byte 1
+transceiver_msg: .byte 55
+
+.cseg
+.org 0x0000
+    jmp reset
+
+.org 0x006C
+	jmp USART3_isr
+
+.org 0x005C
+	jmp PORTE_isr
+
+.org 0x0040
+	jmp USART1_isr
+
+.org 0x004E
+	jmp USART2_isr
+
+.org 0x0100	
+reset:
+	jmp start
+
+start:
+	ldi r21, 0x00							
+	sts page_1_buff, r21					
+	sts page_2_buff, r21
+	rcall config
+	ldi r21, 0x20							
+	sts USART3_CTRLA, r21
+	ldi r21, HIGH(RAMEND)					
+	out CPU_SPH, r21
+	ldi r21, LOW(RAMEND)
+	out CPU_SPL, r21
+	rcall home_page		
+	ldi YH, HIGH(page_1_buff)					
+	ldi YL, LOW(page_1_buff)
+	ldi r21, 22
+	sts pointer, r21
+	ldi r21, 62
+	sts pointer2, r21
+	ldi r21, 0x00							
+	sts count, r21
+	sts counter, r21
+	sts counter2, r21
+	sts digitcount, r21
+	sts skip, r21
+	rcall empty_unsigned_int
+	rcall empty_barcode
+	rcall empty_unsigned_int
+	sei
+
+main:										
+	nop
+	rjmp main
+USART3_isr:
+	cli 
+	push r21 
+	in r21, CPU_SREG
+	push r21
+	push r17
+	push r20
+	push r22
+	push r30
+	push r31
+	rcall update_LCD
+	rcall clear_buff 
+	pop r31 
+	pop r30
+	pop r22
+	pop r20
+	pop r17
+	pop r21
+	out CPU_SREG, r21
+	pop r21
+	sei 
+	reti 
+update_LCD:
+	ld r20, Y+
+	sts USART3_TXDATAL, r20
+	ret
+clear_buff:
+	lds r21, count
+	inc r21
+	sts count, r21
+	cpi r21, 80
+	breq clear
+	cpi r21, 160
+	breq off
+	cpi r21, 240
+	breq off
+	ret
+clear: 
+	rcall delay_500 
+	rcall delay_500
+	rcall delay_500
+	rcall delay_500
+	ldi r17, 80
+	ldi ZH, HIGH(line1 * 2)
+	ldi ZL, LOW(line1 * 2)					;initialize line 1
+	ldi YH, HIGH(page_2_buff)
+	ldi YL, LOW(page_2_buff)				;initialize SRAM buffer
+replace:
+	lpm r20, Z+
+	st Y+, r20
+	dec r17
+	brne replace
+	ldi YH, HIGH(page_2_buff)
+	ldi YL, LOW(page_2_buff)				;initialize SRAM buffer
+	ret
+off:
+	lds r17, USART3_CTRLA
+	andi r17, 0xDF
+	sts USART3_CTRLA, r17
+	ret
+home_page:
+	ldi r17, 80 
+	ldi ZH, HIGH(2*page1)
+	ldi ZL, LOW(2*page1)
+	ldi YH, HIGH(page_1_buff)
+	ldi YL, LOW(page_1_buff) 
+line_buffer:
+	lpm r21, Z+
+	st Y+, r21
+	dec r17
+	brne line_buffer
+	ret
+PORTE_isr:
+	cli										
+	push r16							
+	push r17
+	push r18
+	push r19
+	push r20
+	push r21
+	in r17, CPU_SREG
+	push r17								
+	in r16, VPORTC_IN						
+	swap r16
+	andi r16, 0x0F							
+	rcall scan_to_value					
+	ldi r17, (1<<3)
+	sts PORTE_INTFLAGS, r17					
+	pop r21
+	pop r20
+	pop r19
+	pop r18
+	pop r17
+	out CPU_SREG, r17					
+	pop r17
+	pop r16
+	sei										
+	reti	
+scan_to_value:
+	ldi XH, HIGH(count_string)
+	ldi XL, LOW(count_string)				;initialize count_string pointer
+	ldi YH, HIGH(page_2_buff)
+	ldi YL, LOW(page_2_buff)				;initialize SRAM pointer
+	ldi ZH, HIGH(segtable<<1)				;set Z pointer to start of table
+	ldi ZL, LOW(segtable<<1)
+	ldi r19, 0x00							;add offset to Z pointer
+	lds r17, counter						;load stored counter from array <- restores count_string
+	lds r18, pointer						;load stored counter from array <- restores SRAM pointer for page2
+	add XL, r17								;restore original pointer position in count_string
+	adc XH, r19								
+	add YL, r18								;restore original pointer position in page2 SRAM 
+	adc YH, r19
+	add ZL, r16								;scanned code value = position in table
+	adc ZH, r19
+	lpm r16, Z								;load key value from flash to r16
+	cpi r16, 'C'
+	breq enterpressed
+	cpi r16, 'A'
+	breq return
+	lds r19, digitcount						;count the digit number of count string
+	inc r19
+	sts digitcount, r19
+	st X, r16								;store key value into count_string
+	st Y, r16								;store key value into page2 SRAM
+	inc r17									;increment counters
+	inc r18
+	sts counter, r17						;store updated counters back into arrays
+	sts pointer, r18
+	ldi r17, 80
+	sts count, r17
+	ldi r17, 0x20
+	sts USART3_CTRLA, r17					;enable data interrupt bit
+	ldi YH, HIGH(page_2_buff)
+	ldi YL, LOW(page_2_buff)				;initialize SRAM pointer
+	ret
+segtable:
+	.db '1', '2', '3', 'F', '4', '5', '6', 'E', '7', '8', '9', 'D', 'A', '0', 'B', 'C' 
+enterpressed:
+	lds r17, enterkey
+	cpi r17, 1
+	breq atsend
+	ldi r17, ' '
+	st X, r17
+	rcall line3
+	ldi r17, 80
+	sts count, r17
+	ldi r17, 0x20
+	sts USART3_CTRLA, r17					;enable data interrupt bit
+	ldi YH, HIGH(page_2_buff)
+	ldi YL, LOW(page_2_buff)				;initialize SRAM pointer
+	ret
+return:
+	ldi r21, 22
+	sts pointer, r21
+	ldi r21, 62
+	sts pointer2, r21
+	ldi r17, 0x20
+	sts USART3_CTRLA, r17					;enable data interrupt bit
+	rcall clear_complete
+	ret
+atsend:
+	ldi r17, 0
+	sts enterkey, r17
+	sts USART3_CTRLA, r17
+	ldi r17, 0x20
+	sts USART2_CTRLA, r17
+	ret
+clear_complete: 
+	ldi r17, 80
+	sts count, r17
+	ldi ZH, HIGH(line1 * 2)
+	ldi ZL, LOW(line1 * 2)					;initialize line 1
+	ldi YH, HIGH(page_2_buff)
+	ldi YL, LOW(page_2_buff)				;initialize SRAM buffer
+replace_complete:
+	lpm r20, Z+
+	st Y+, r20
+	dec r17
+	brne replace_complete
+	ldi YH, HIGH(page_2_buff)
+	ldi YL, LOW(page_2_buff)				;initialize SRAM buffer
+	ret
+line3:
+	sts enterkey, r16
+	rcall store_unsigned_bin				;converts ascii number from count_string array to unsigned binary integer and stores it
+	ldi ZL, LOW(message_3 << 1)				;initialize line 3
+	ldi ZH, HIGH(message_3 << 1)
+	ldi YH, HIGH(page_2_buff)
+	ldi YL, LOW(page_2_buff)				;intialize page2 SRAM pointer to byte 40
+	adiw YH:YL, 42
+	ldi r17, 20								;start counter for 20 bytes
+line3_loop:
+	lpm r16, Z+								;load r16 with first character, then increment flash pointer
+	st Y+, r16								;store in SRAM with character, then increment SRAM pointer
+	dec r17
+	brne line3_loop							;loop until all characters stored
+	sts counter, r17
+	ldi r17, 0x20
+	sts USART3_CTRLA, r17					;enable data interrupt bit
+	ldi YL, LOW(page_2_buff)				;initialize SRAM pointer
+	ldi YH, HIGH(page_2_buff)
+	ret
+message_3:
+	.db "Scan barcode:       "
+store_unsigned_bin:
+	push r16
+	push r18
+	push r19
+	push r20
+	clr r18
+	clr r19
+	clr r20
+	lds r16, digitcount
+	ldi XH, HIGH(count_string)
+	ldi XL, LOW(count_string)
+	cpi r16, 1
+	breq one_digit
+	cpi r16, 2
+	breq two_digit
+	cpi r16, 3
+	breq three_digit
+	rjmp convert
+	one_digit:
+		lds r18, count_string
+		rjmp convert
+	two_digit:
+		lds r19, count_string
+		lds r18, count_string+1
+		rjmp convert
+	three_digit:
+		lds r20, count_string
+		lds r19, count_string+1
+		lds r18, count_string+2
+	convert:
+		andi r18, 0x0F
+		andi r19, 0x0F
+		andi r20, 0x0F
+		rcall BCD_to_binary
+		sts count_unsigned_bin, r14
+		sts count_unsigned_bin + 1, r15
+		ldi r20, 0
+		sts digitcount, r20
+		pop r20
+		pop r19
+		pop r18
+		pop r16
+		ret
+USART1_isr:
+	cli
+	push r16
+	push r17
+	push r18
+	push r20
+	in r17, CPU_SREG
+	push r17
+	rcall barcode_receive					;receive barcode into SRAM
+	pop r20
+	pop r18
+	pop r17
+	out CPU_SREG, r17
+	pop r17
+	pop r16
+	sei
+	reti
+barcode_receive:
+	ldi XH, HIGH(barcode)
+	ldi XL, LOW(barcode)					;initialize barcode array
+	ldi YH, HIGH(page_2_buff)
+	ldi YL, LOW(page_2_buff)				;intialize page2 SRAM to byte 60
+	clr r19
+	lds r17, counter2						;load stored counter from array <- restores barcode pointer
+	lds r18, pointer2						;load stored counter from array <- restores SRAM pointer for page2
+	add XL, r17								;restore original pointer position in barcode array
+	adc XH, r19								
+	add YL, r18								;restore original pointer position in page2 SRAM (byte 60)
+	adc YH, r19
+	lds r16, USART1_RXDATAL					;load byte from RXDATAL to r16
+	cpi r16, 0x0D
+	breq barcode_done
+	st X, r16								;store byte into barcode array, then incrementing the pointer
+	st Y, r16								;store byte into page SRAM, then incrementing the pointer
+	inc r17
+	inc r18
+	sts counter2, r17
+	sts pointer2, r18
+	ret
+barcode_done:
+	ldi r17, 80
+	sts count, r17
+	ldi r17, 0x20
+	sts USART3_CTRLA, r17					;enable data interrupt bit
+	ldi YH, HIGH(page_2_buff)
+	ldi YL, LOW(page_2_buff)				;initialize SRAM pointer
+	ret
+config: 
+	ldi r21, HIGH(1667)
+	sts USART3_BAUDH, r21
+	ldi r21, LOW(1667)
+	sts USART3_BAUDL, r21
+	ldi r21, 0x03
+	sts USART3_CTRLC, r21
+	sts USART1_CTRLC, r21
+	sts USART2_CTRLC, r21
+	ldi r21, 0x40
+	sts USART3_CTRLB, r21
+	sts USART2_CTRLB, r21
+	sbi VPORTB_DIR, 0
+	sbi VPORTF_DIR, 4
+	cbi VPORTE_DIR, 3
+	ldi r21, 0x00
+	out VPORTC_DIR, r21
+	ldi r21, 0x02
+	sts PORTE_PIN3CTRL, r21
+    ldi r21, HIGH(139)
+    sts USART1_BAUDH, r21
+	sts USART2_BAUDH, r21
+	ldi r21, LOW(139)                
+    sts USART1_BAUDL, r21
+	sts USART1_BAUDL, r21 
+	ldi r21, 0x80                
+    sts USART1_CTRLB, r21
+	cbi VPORTC_DIR, 1         
+	lds r21, PORTMUX_USARTROUTEA
+	ori r21, 0x10
+	sts PORTMUX_USARTROUTEA, r21
+	ldi r21, 0x80           
+    sts USART1_CTRLA, r21
+	ret
+USART2_isr:
+	cli
+	push r16
+	in r16, CPU_SREG
+	push r16
+	push r17
+	push r18
+	rcall update_RYLR
+	rcall load_buff
+	pop r18
+	pop r17
+	pop r16
+	out CPU_SREG, r16
+	pop r16
+	sei
+	reti
+load_buff:
+	lds r17, skip
+	cpi r17, 1
+	breq complete
+	ldi r17, 23
+	ldi ZH, HIGH(message_4 * 2)
+	ldi ZL, LOW(message_4 * 2) 
+	ldi YH, HIGH(transceiver_msg)
+	ldi YL, LOW(transceiver_msg)
+load_CMD:
+	lpm r16, Z+
+	st Y+, r16
+	dec r17
+	brne load_CMD
+	ldi XH, HIGH(count_string)
+	ldi XL, LOW(count_string)
+	load_item_count:
+		ld r16, X+
+		cpi r16, '_' 
+		breq message_format
+		st Y+, r16
+		rjmp load_item_count
+		message_format:
+		ldi r17, 7
+		ldi ZH, HIGH(message_5 * 2)
+		ldi ZL, LOW(message_5 * 2)
+			format_loop:
+			lpm r16, Z+
+			st Y+, r16
+			dec r17
+			brne format_loop
+			ldi XH, HIGH(barcode)
+			ldi XL, LOW(barcode)
+			load_barcode:
+				ld r16, X+
+				st Y+, r16
+				cpi r16, 0x0D
+				breq done
+				rjmp load_barcode
+				done:
+					ldi r17, 1
+					sts skip, r17
+					ldi YH, HIGH(transceiver_msg)
+					ldi YL, LOW(transceiver_msg)
+					complete:
+						ret
+message_4:
+	.db "AT+SEND=100,50,Count = "
+
+message_5:
+	.db ", ID = "
+update_RYLR:
+	ld r16, Y+
+	cpi r16, 0x0D
+	breq turnoff
+	sts USART2_TXDATAL, r16
+	ret
+
+turnoff:
+	ldi r17, 0x00
+	sts USART2_CTRLA, r17
+	sts skip, r17
+	ret
+delay_500: 
+	ldi r30, LOW(2600)
+	ldi r31, HIGH(2600)
+outer_loop:
+	ldi r17, $FF
+inner_loop:
+	dec r17
+	brne inner_loop
+	sbiw r31:r30, 1
+	brne outer_loop
+	ret
+BCD_to_binary:
+	push r0
+	push r1
+	push r16
+	push r18
+	push r19
+	push r20
+
+	clr r0
+	clr r1
+	clr r14
+	clr r15
+
+	ldi r16, 100
+	mul r20, r16
+	add r14, r0
+	adc r15, r1
+
+	ldi r16, 10
+	mul r19, r16
+	add r14, r0
+	adc r15, r1
+
+	ldi r16, 0
+	add r14, r18
+	adc r15, r16
+
+	pop r20
+	pop r19
+	pop r18
+	pop r16
+	pop r1
+	pop r0
+	ret 
+empty_countstring:					//empty the string "count_string"
+	ldi XL, LOW(count_string)
+	ldi XH, HIGH(count_string)
+	ldi r21, ' '
+	ldi r17, 4
+	clear2:
+		st X+, r21
+		dec r17
+		brne clear2
+		ret
+empty_barcode:
+	ldi XL, LOW(barcode)
+	ldi XH, HIGH(barcode)
+	ldi r21, 0
+	ldi r17, 20
+	clear3:
+		st X+, r21
+		dec r17
+		brne clear3
+		ret
+empty_unsigned_int:
+	ldi XL, LOW(count_unsigned_bin)
+	ldi XH, HIGH(count_unsigned_bin)
+	ldi r21, 0x00
+	ldi r17, 2
+	clear4:
+		st X+, r21
+		dec r17
+		brne clear4
+		ret
+page1: 
+.db "|-                    "
+.db " Inventory System I "
+.db "  ESE280 Fall 2025  "
+.db "     Luming j       "
+
+line1:
+.db "|-Enter item count:   "
+.db "                    "
+.db "                    "
+.db "                    "
