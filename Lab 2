@@ -1,0 +1,155 @@
+.nolist
+.include "m4809def.inc"
+.list
+
+start:
+	cbi VPORTE_DIR, 0		;set PE0 as input (flag of flip flop controlled by pull down pushbutton)
+	sbi VPORTE_DIR, 1		;set PE1 as output (clear input of flip flop)
+	cbi VPORTE_OUT, 1		;clear FF
+	sbi VPORTE_OUT, 1		;stop clearing FF
+	cbi VPORTE_DIR, 2		;set PE2 as input (directly connected to pushbutton)
+
+	ldi r16, 0x00			;set the direction of PortC as input 
+	out VPORTC_DIR, r16
+	ldi r16, 0xff			;set the direction of PortD as output 
+	out VPORTD_DIR, r16
+	out VPORTD_OUT, r16		;turn off all LED connected to PortD
+
+wait_for_1:
+	sbis VPORTE_IN, 0		;check if button is presssed (flag is set) 
+	rjmp wait_for_1
+	
+loop: 
+	in r18, VPORTC_IN		;read the input at PortC
+	com r18					;complement the input 
+	out VPORTD_OUT, r18		;output the result to PortD to turn on LED 
+
+wait_for_0: 
+	ldi r16, 100			;give a random value to r16 for var_delay
+	rcall var_delay			;add delay for make bounce
+	sbic VPORTE_IN, 2		;check if the pushbutton is released (can not clear flipflop if button not released) 
+	rjmp wait_for_0	
+	ldi r16, 100			;if released, give a random value to r16 for var_delay
+	rcall var_delay			;add delay for break bounce
+	sbic VPORTE_IN, 2		;check if the pushbutton is still released (can not clear flipflop if button not released) 
+	rjmp wait_for_0
+	cbi VPORTE_OUT, 1		;clear the flipflop if the button is released
+	sbi VPORTE_OUT, 1		;stop clearing the flipflop
+	rjmp wait_for_1			;jump back to wait_for_1
+
+var_delay:					;set the delay for AVR128DB48 4.00 MHz
+	outer_loop:
+		ldi r17, 133
+	inner_loop:
+		dec r17
+		brne inner_loop
+		dec r16
+		brne outer_loop
+		ret
+---------------------------------------------------------------------------------------------
+.nolist
+.include "m4809def.inc"
+.list 
+
+start:
+    cbi VPORTE_DIR, 0			;set PE0 as input
+	ldi r16, 0xff				;set PortD as output to LED
+	out VPORTD_DIR, r16
+
+	out VPORTD_OUT, r16			;set PortD pins to 1 to turn off LED
+	clr r16						;clear r16 which will be used for counter
+
+wait_for_0: 
+	sbic VPORTE_IN, 0			;check if the pushbutton is released initially
+	rjmp wait_for_0
+
+wait_for_1: 
+	sbis VPORTE_IN, 0			;check if the pushbutton is pressed
+	rjmp wait_for_1
+	cpi r16, 0xff				;if the current counter is 0xff, branch to clear function
+	breq clear_fcn
+	inc r16						;increment the counter by 1 if it is not 0xff
+
+loop:
+	com r16						;complement bits of counter for value display in bargraph
+	out VPORTD_OUT, r16
+	com r16						;complement again so the counter value stays the same
+	rjmp wait_for_0				;jump back to wait_for_0	
+
+clear_fcn:						;clear r16 after counter reaches 0xff
+	clr r16
+	rjmp loop
+---------------------------------------------------------------------------------------------
+.nolist
+.include "m4809def.inc"
+.list 
+
+start:
+    cbi VPORTE_DIR, 0			;set PE0 as input
+	sbi VPORTE_DIR, 1			;set PE1 as output to clear pin of FF
+	cbi VPORTE_OUT, 1			;clear the FF
+	sbi VPORTE_OUT, 1			;stop clearing FF
+	cbi VPORTE_DIR, 2			;set PE2 as input
+
+	ldi r18, 0xff				;set PortD as output to LED
+	out VPORTD_DIR, r18
+
+	out VPORTD_OUT, r18			;output PortD pins to 1 to turn off LED
+	clr r18						;clear r18 which will be used as counter
+
+wait_for_1: 
+	sbis VPORTE_IN, 0			;wait for PE1 to be 1 (button is pressed, FF is set)
+	rjmp wait_for_1
+
+loop: 
+	cpi r18, 0xff				;check if the coutner is 0xff
+	breq clear_fcn				;if 0xff, branch to clear function to clear counter
+	inc r18						;if not, increment the counter
+	com r18						;complement bits of counter for value display on bargraph
+	out VPORTD_OUT, r18		
+	com r18						;complement again so the counter value stay the same
+
+wait_for_0:				
+	ldi r16, 100				;load r16 a value for var_delay
+	rcall var_delay				;delay for make bounce
+	sbic VPORTE_IN, 2			;wait until PE2 is 0 (button is released)
+	rjmp wait_for_0
+	ldi r16, 100				;add delay for break bounce
+	rcall var_delay
+	sbic VPORTE_IN, 2			;check if PE2 is still 0 (button is still released)
+	rjmp wait_for_0				;if not, go back to wait_for_0
+	cbi VPORTE_OUT, 1			;if yes, clear the FF
+	sbi VPORTE_OUT, 1			;stop clearing FF
+	rjmp wait_for_1				;jump back to wait_for_1
+
+clear_fcn:						;clear the counter if current value is 0xff
+	out VPORTD_OUT, r18
+	clr r18
+	rjmp wait_for_0
+
+var_delay:						;delay for AVR128DB48
+	outer_loop: 
+		ldi r17, 133
+	inner_loop:
+		dec r17
+		brne inner_loop
+		dec r16
+		brne outer_loop
+		ret
+---------------------------------------------------------------------------------------------
+.nolist
+.include "m4809def.inc"
+.list 
+
+start:
+	ldi r16, 0x00
+	out VPORTC_DIR, r16
+	ldi r16, 0xff
+	out VPORTD_DIR, r16
+	
+loop:
+	in r16, VPORTC_IN
+	com r16
+	out VPORTD_OUT, r16
+	rjmp loop
+---------------------------------------------------------------------------------------------
