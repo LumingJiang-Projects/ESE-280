@@ -1,0 +1,159 @@
+.nolist
+.include "AVR128DB48def.inc"
+.list
+
+start:
+	cbi VPORTE_DIR, 0		;set PE0 as input (flag of flip flop controlled by pull down pushbutton)
+	sbi VPORTE_DIR, 1		;set PE1 as output (clear input of flip flop)
+	cbi VPORTE_OUT, 1		;clear FF
+	sbi VPORTE_OUT, 1		;stop clearing FF
+	cbi VPORTE_DIR, 2		;set PE2 as input (directly connected to pushbutton)
+
+	sbi VPORTB_DIR, 0		;set PB0 as TX pin 
+	sbi VPORTB_OUT, 0		;set idle state
+
+	ldi r19, 0x00			;set the direction of PortC as input 
+	out VPORTC_DIR, r19
+
+wait_for_1:
+	sbis VPORTE_IN, 0		;check if button is presssed (flag is set) 
+	rjmp wait_for_1
+	
+read: 
+	rcall serial_send		;transmit a character
+
+wait_for_0: 
+	ldi r19, 100			;give a random value to r19 for var_delay
+	rcall var_delay			;add delay for make bounce
+	sbic VPORTE_IN, 2		;check if the pushbutton is released (can not clear flipflop if button not released) 
+	rjmp wait_for_0	
+	ldi r19, 100			;if released, give a random value to r19 for var_delay
+	rcall var_delay			;add delay for break bounce
+	sbic VPORTE_IN, 2		;check if the pushbutton is still released (can not clear flipflop if button not released) 
+	rjmp wait_for_0
+	cbi VPORTE_OUT, 1		;clear the flipflop if the button is released
+	sbi VPORTE_OUT, 1		;stop clearing the flipflop
+	rjmp wait_for_1			;jump back to wait_for_1
+
+var_delay:					;set the delay for AVR128DB48 4.00 MHz
+	outside_loop:
+		ldi r17, 133
+	inside_loop:
+		dec r17
+		brne inside_loop
+		dec r19
+		brne outside_loop
+		ret
+
+serial_send: 
+	in r16, VPORTC_IN
+	ldi r17, 8
+	cbi VPORTB_OUT, 0				//start bit
+	rcall bit_time_104us			//1 bit time
+	next_bit:						//data bit 
+		lsr r16
+	set_bit:
+		brcc clr_bit
+		sbi VPORTB_OUT, 0
+	clr_bit:
+		brcs bit_delay
+		cbi VPORTB_OUT, 0
+	bit_delay: 
+		rcall bit_time_104us
+		dec r17
+		brne next_bit
+	stop_bit:
+		sbi VPORTB_OUT, 0
+		rcall bit_time_104us
+		ret
+
+bit_time_104us:
+	ldi r18, 136			// 1 clock
+	bt_loop:
+		dec r18				// 1 clock
+		brne bt_loop			// 2/1 clocks
+		nop						// 2 clocks padding
+		nop
+		ret						// 4
+
+delay_500ms:
+ 	ldi r30, LOW(2600)	;values det. exper. using scope 
+	ldi r31, HIGH(2600)
+	outer_loop:
+		ldi r17, $FF
+	inner_loop:
+		dec r17
+	brne inner_loop
+		sbiw r31:r30, 1
+	brne outer_loop
+		ret					; return to caller 
+-----------------------------------------------------------------------------------------------
+
+.nolist
+.include "AVR128DB48def.inc"
+.list 
+
+start:
+	sbi VPORTB_DIR, 0				
+	sbi VPORTB_OUT, 0				//idle state
+
+loop: 
+	rcall serial_send				//transmit ASCII character
+	rcall delay_500ms				//2 characters per sec
+	rjmp loop
+
+serial_send: 
+	ldi r16, 0x41
+	ldi r17, 8
+	cbi VPORTB_OUT, 0				//start bit
+	rcall bit_time_104us			//1 bit time
+	next_bit:						//data bit 
+		lsr r16
+	set_bit:
+		brcc clr_bit
+		sbi VPORTB_OUT, 0
+	clr_bit:
+		brcs bit_delay
+		cbi VPORTB_OUT, 0
+	bit_delay: 
+		rcall bit_time_104us
+		dec r17
+		brne next_bit
+	stop_bit:
+		sbi VPORTB_OUT, 0
+		rcall bit_time_104us
+		ret
+
+bit_time_104us:
+	ldi r18, 136			// 1 clock
+	bt_loop:
+		dec r18				// 1 clock
+		brne bt_loop			// 2/1 clocks
+		nop						// 2 clocks padding
+		nop
+		ret						// 4
+
+
+	// 2 + 1 + (1 + 2) (n - 1) + 1 + 1 + 4
+	// 3n + 6
+
+	// 104us x 4clks/us = 416
+
+	// 416 = 3n + 6
+	// n = (416 - 6) / 3
+	// n = (410) / 3
+	// n = 136.6
+	// choosing n = 136
+	// 3n + 6 = 414, need 2 more clocks, so P = 2
+
+delay_500ms:
+ 	ldi r30, LOW(2600)	;values det. exper. using scope 
+	ldi r31, HIGH(2600)
+outer_loop:
+	ldi r17, $FF
+inner_loop:
+	dec r17
+brne inner_loop
+	sbiw r31:r30, 1
+brne outer_loop
+	ret					; return to caller 
