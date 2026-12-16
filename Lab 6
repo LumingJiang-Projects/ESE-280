@@ -1,0 +1,116 @@
+
+.list
+.dseg
+scanned_data: .byte 40
+.cseg 
+
+start:
+	ldi r21, 0x00
+	sts scanned_data, r21			//initialize the value of array to 00
+
+	ldi r21, 0x03					//frame 8N1
+	sts USART1_CTRLC, r21
+	sts USART3_CTRLC, r21 
+
+	ldi r21, LOW(139)				//set 115.2k baud rate 
+	sts USART1_BAUDL, r21
+	ldi r21, HIGH(139)
+	sts USART1_BAUDH, r21
+
+	ldi r21, 0x80					//enable receiver
+	sts USART1_CTRLB, r21
+
+	ldi r21, LOW(1667)				//set 9600 baud rate 
+	sts USART3_BAUDL, r21
+	ldi r21, HIGH(1667)
+	sts USART3_BAUDH, r21
+
+	ldi r21, 0x40					//enable tranmitter 
+	sts USART3_CTRLB, r21
+
+	sbi VPORTB_DIR, 0				//set PB0 output as TX pin of USART3
+	cbi VPORTC_DIR, 1				//set PC1 input as RX pin of USART1
+
+	ldi r21, 0x01					//Set Debug Run bit 
+	sts USART1_DBGCTRL, r21 
+	sts USART3_DBGCTRL, r21 
+reset: 
+	ldi YL, LOW(scanned_data)		//initialize pointer to array
+	ldi YH, HIGH(scanned_data)
+
+receive:
+	rcall serial_receive_hdwe		//receive a character in USART 1
+	st Y+, r16						//store the character in the array
+	cpi r16, 0x0D					//is the character CR? 
+	brne receive
+
+	nop
+	ldi YL, LOW(scanned_data)		//go back to the starting address
+	ldi YH, HIGH(scanned_data)
+
+	ldi r19, '|'				//clear the screen of SerLCD
+	rcall serial_transmit_hwde
+	ldi r19, '-'
+	rcall serial_transmit_hwde
+
+transmit: 
+	ld r19, Y+						//load the character in r19 from the array
+	rcall serial_transmit_hwde		//send a character from USART 3 to SerLCD
+	cpi r19, 0x0D
+	brne transmit
+	rjmp reset 
+
+serial_receive_hdwe:					//wait for RXCIF to be 1 so contents of Receive shift register are all loaded into receive buffer  
+		lds r18, USART1_STATUS 
+		sbrs r18, 7
+		rjmp serial_receive_hdwe
+		lds r16, USART1_RXDATAL
+		ret 
+
+serial_transmit_hwde:					//wait for DREIF to be 1 so the next character can be sent 
+		lds r18, USART3_STATUS
+		sbrs r18, 5
+		rjmp serial_transmit_hwde
+		sts USART3_TXDATAL, r19
+		ret
+----------------------------------------------------------------------------------------------------------------------------------
+.dseg
+scanned_data: .byte 40
+.cseg 
+
+start:
+	ldi r21, 0x00
+	sts scanned_data, r21			//initialize the value of array to 00
+
+	ldi r21, LOW(139)				//set 115.2k baud rate 
+	sts USART1_BAUDL, r21
+	ldi r21, HIGH(139)
+	sts USART1_BAUDH, r21
+
+	ldi r21, 0x03					//frame 8N1
+	sts USART1_CTRLC, r21
+
+	cbi VPORTC_DIR, 1				//set PC1 input
+
+	ldi r21, 0x80					//enable receiver
+	sts USART1_CTRLB, r21
+
+	ldi r21, 0x01					//Set Debug Run bit 
+	sts USART1_DBGCTRL, r21 
+
+reset: 
+	ldi YL, LOW(scanned_data)		//initialize pointer to array
+	ldi YH, HIGH(scanned_data)
+loop:
+	rcall serial_receive_hdwe		//receive a character in USART 1
+	st Y+, r16						//store the character in the array
+	cpi r16, 0x0D					//is the character CR? 
+	brne loop
+	rjmp reset						//reset the array for the next barcode data 
+
+serial_receive_hdwe:					//wait for RXCIF to be 1 so contents of Receive shift register are all loaded into receive buffer  
+		lds r18, USART1_STATUS 
+		sbrs r18, 7
+		rjmp serial_receive_hdwe
+		lds r16, USART1_RXDATAL
+		ret
